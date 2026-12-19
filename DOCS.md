@@ -8,7 +8,7 @@ in the add-on; your provider keys and usage data stay on your Home Assistant box
 ## Admin UI
 
 Open it with **Open Web UI** on the add-on page, or at `http://<home-assistant-ip>:4000/ui`.
-Log in with `ui_username` and `ui_password` (the `master_key` when `ui_password` is empty).
+Log in with `ui_username` and `ui_password`.
 
 From the UI you can add models and provider credentials, create virtual keys (one per client, e.g.
 one for Home Assistant, one for your laptop) with their own budget, reset period and rate limits, set
@@ -17,7 +17,10 @@ in the database and survives restarts and updates.
 
 ## Configuration
 
-Everything below is optional except `master_key`: models can be declared here, in the UI, or both.
+Everything below is optional: models can be declared here, in the UI, or both.
+
+On first start, an empty `master_key` or `ui_password` is replaced by a strong random value, saved
+back into this Configuration tab (reveal it with the eye icon). Set your own value there to change it.
 
 ```yaml
 master_key: sk-<long random string>
@@ -53,9 +56,9 @@ num_retries: 2
 log_level: info
 ```
 
-- `master_key`: required. Admin credential: clients may send it as `Authorization: Bearer <master_key>`,
-  but prefer a virtual key per client created in the UI.
-- `ui_username` / `ui_password`: admin UI login.
+- `master_key`: admin credential, generated if empty. Clients may send it as
+  `Authorization: Bearer <master_key>`, but prefer a virtual key per client created in the UI.
+- `ui_username` / `ui_password`: admin UI login, password generated if empty.
 - `database_url` (optional): use an external PostgreSQL (`postgresql://user:password@host:5432/db`)
   instead of the bundled one.
 - `env_vars`: provider credentials. LiteLLM reads the standard name of each provider
@@ -72,8 +75,8 @@ log_level: info
   `period` (`30m`, `12h`, `1d`, `1w`, `1mo`...). Once reached, requests to that provider get HTTP 429
   until the period resets; a fallback to another provider still answers.
 
-The add-on refuses to start, with the reason in its log, when `master_key` is empty, a fallback names
-an unknown model, or an `api_key_env` is missing from `env_vars`.
+The add-on refuses to start, with the reason in its log, when a fallback names an unknown model or an
+`api_key_env` is missing from `env_vars`.
 
 ### Advanced: full LiteLLM config file
 

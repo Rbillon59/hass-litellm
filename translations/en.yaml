@@ -1,13 +1,13 @@
 configuration:
   master_key:
     name: Master key
-    description: Admin bearer token, e.g. "sk-" followed by a long random string.
+    description: Admin bearer token. Empty = generated at first start and saved here.
   ui_username:
     name: UI username
     description: Login for the admin UI at /ui.
   ui_password:
     name: UI password
-    description: Password for the admin UI. Empty = the master key.
+    description: Password for the admin UI. Empty = generated at first start and saved here.
   database_url:
     name: External database URL
     description: Optional postgresql://user:password@host:5432/db. Empty = bundled PostgreSQL.

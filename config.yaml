@@ -16,6 +16,7 @@ webui: http://[HOST]:[PORT:4000]/ui
 map:
   - addon_config:rw
 watchdog: http://[HOST]:[PORT:4000]/health/liveliness
+hassio_api: true
 backup: cold
 timeout: 45
 options:
@@ -29,7 +30,7 @@ options:
   num_retries: 2
   log_level: info
 schema:
-  master_key: password
+  master_key: password?
   ui_username: str
   ui_password: password?
   database_url: str?

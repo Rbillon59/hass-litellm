@@ -1,15 +1,19 @@
 import json
 import os
+import secrets
 import signal
 import subprocess
 import sys
 import time
+import urllib.request
 
 import yaml
 
 OPTIONS_PATH = os.environ.get("ADDON_OPTIONS_PATH", "/data/options.json")
 USER_CONFIG_PATH = os.environ.get("ADDON_USER_CONFIG_PATH", "/config/config.yaml")
 PGDATA = os.environ.get("ADDON_PGDATA", "/data/postgres")
+GENERATED_SECRETS_PATH = os.environ.get("ADDON_GENERATED_SECRETS_PATH", "/data/generated-secrets.json")
+SUPERVISOR_URL = os.environ.get("ADDON_SUPERVISOR_URL", "http://supervisor")
 GENERATED_CONFIG_PATH = "/tmp/litellm-config.yaml"
 PG_SOCKET_DIR = "/tmp/postgresql"
 NONROOT_UID = NONROOT_GID = 65532
@@ -27,6 +31,48 @@ class ConfigError(Exception):
 
 def log(msg):
     print(f"[litellm-addon] {msg}", flush=True)
+
+
+def save_options_to_supervisor(opts):
+    token = os.environ.get("SUPERVISOR_TOKEN")
+    if not token:
+        return False
+    req = urllib.request.Request(
+        f"{SUPERVISOR_URL}/addons/self/options",
+        data=json.dumps({"options": opts}).encode(),
+        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            return json.load(resp).get("result") == "ok"
+    except Exception as err:
+        log(f"could not save generated secrets to the add-on options: {err}")
+        return False
+
+
+def ensure_secrets(opts):
+    missing = [k for k in ("master_key", "ui_password") if not opts.get(k)]
+    if not missing:
+        return opts
+
+    stored = {}
+    if os.path.exists(GENERATED_SECRETS_PATH):
+        with open(GENERATED_SECRETS_PATH) as fh:
+            stored = json.load(fh)
+    fresh = {"master_key": "sk-" + secrets.token_urlsafe(32), "ui_password": secrets.token_urlsafe(18)}
+    opts = {**opts, **{k: stored.get(k) or fresh[k] for k in missing}}
+
+    if save_options_to_supervisor(opts):
+        if os.path.exists(GENERATED_SECRETS_PATH):
+            os.remove(GENERATED_SECRETS_PATH)
+        log(f"generated {', '.join(missing)}: saved in the add-on Configuration tab")
+    else:
+        fd = os.open(GENERATED_SECRETS_PATH, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as fh:
+            json.dump({k: opts[k] for k in missing}, fh)
+        log(f"using generated {', '.join(missing)} stored in {GENERATED_SECRETS_PATH}")
+    return opts
 
 
 def build_config(opts, env):
@@ -168,17 +214,14 @@ def supervise(litellm, postgres):
 
 def main():
     with open(OPTIONS_PATH) as fh:
-        opts = json.load(fh)
-
-    if not opts.get("master_key"):
-        raise ConfigError("'master_key' is required: without it the API is open to your whole network")
+        opts = ensure_secrets(json.load(fh))
 
     env = {e["name"]: e["value"] for e in opts.get("env_vars") or []}
     os.environ.update(env)
     os.environ["LITELLM_MASTER_KEY"] = opts["master_key"]
     os.environ["LITELLM_LOG"] = opts.get("log_level", "info").upper()
     os.environ["UI_USERNAME"] = opts.get("ui_username") or "admin"
-    os.environ["UI_PASSWORD"] = opts.get("ui_password") or opts["master_key"]
+    os.environ["UI_PASSWORD"] = opts["ui_password"]
 
     if os.path.isfile(USER_CONFIG_PATH):
         with open(USER_CONFIG_PATH) as fh:

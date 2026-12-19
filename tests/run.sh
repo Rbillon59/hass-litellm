@@ -6,6 +6,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 IMAGE="litellm-addon-test"
 NET="litellm-addon-test"
 VOLUME="litellm-addon-test-data"
+GEN_VOLUME="litellm-addon-test-gen"
 KEY="sk-test-master-key"
 UI_PASSWORD="ui-test-password"
 # Inside the repo: Colima only shares $HOME, a /var/folders mount shows up as an empty dir.
@@ -15,8 +16,8 @@ BASE="http://127.0.0.1:$PORT"
 FAILED=0
 
 cleanup() {
-  docker rm -f addon addon-ext ext-pg upstream-a upstream-b upstream-down >/dev/null 2>&1 || true
-  docker volume rm "$VOLUME" >/dev/null 2>&1 || true
+  docker rm -f addon ext-pg fake-supervisor upstream-a upstream-b upstream-down >/dev/null 2>&1 || true
+  docker volume rm "$VOLUME" "$GEN_VOLUME" >/dev/null 2>&1 || true
   docker network rm "$NET" >/dev/null 2>&1 || true
   rm -rf "$WORK"
 }
@@ -169,18 +170,48 @@ code=$(chat primary "$vkey")
 [[ $code == 200 ]] && pass "virtual key persisted" || fail "virtual key after restart: $code $(cat "$WORK/body")"
 
 docker run -d --name ext-pg --network "$NET" -e POSTGRES_PASSWORD=pw -e POSTGRES_DB=ext postgres:17-alpine >/dev/null
-derive_options valid external 'o["database_url"] = "postgresql://postgres:pw@ext-pg:5432/ext"; del o["ui_password"]'
+derive_options valid external 'o["database_url"] = "postgresql://postgres:pw@ext-pg:5432/ext"'
 docker rm -f addon >/dev/null
 docker run -d --name addon --network "$NET" -p "127.0.0.1:$PORT:4000" -v "$WORK/external.json:/data/options.json:ro" "$IMAGE" >/dev/null
 if wait_healthy addon; then pass "external database_url connected"; else fail "external database never connected"; fi
 tables=$(docker exec ext-pg psql -U postgres -d ext -tAc "select count(*) from information_schema.tables where table_schema='public'")
 [[ $tables -gt 50 ]] && pass "schema created in external database ($tables tables)" || fail "external tables: $tables"
 docker exec addon sh -c 'test ! -e /data/postgres' && pass "no bundled database started" || fail "bundled database created despite database_url"
-code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/login" -d "username=admin&password=$KEY")
-[[ $code == 303 ]] && pass "UI login falls back to master_key without ui_password" || fail "UI login with master key got $code"
 
-derive_options valid no_key 'o["master_key"] = ""'
-run_expect_config_error no_key "'master_key' is required"
+derive_options external no_secrets 'del o["master_key"]; del o["ui_password"]'
+start_generated() {
+  docker rm -f addon >/dev/null 2>&1 || true
+  docker run -d --name addon --network "$NET" -p "127.0.0.1:$PORT:4000" "$@" \
+    -v "$GEN_VOLUME:/data" -v "$WORK/no_secrets.json:/data/options.json:ro" "$IMAGE" >/dev/null
+}
+generated() { docker exec addon cat /data/generated-secrets.json | json_get "d['$1']"; }
+
+start_generated
+if wait_healthy addon; then pass "starts without master_key nor ui_password"; else fail "no-secret start never became healthy"; fi
+gen_key=$(generated master_key); gen_pw=$(generated ui_password)
+mode=$(docker exec addon stat -c '%a %u' /data/generated-secrets.json)
+[[ $gen_key == sk-* && ${#gen_key} -ge 40 && ${#gen_pw} -ge 20 && $mode == "600 0" ]] \
+  && pass "secrets generated without Supervisor, stored root-only (mode $mode)" || fail "generated: key=${#gen_key} chars pw=${#gen_pw} chars mode=$mode"
+code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $gen_key" "$BASE/v1/models")
+login=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/login" -d "username=admin&password=$gen_pw")
+[[ $code == 200 && $login == 303 ]] && pass "generated master_key and ui_password work" || fail "generated secrets: api=$code login=$login"
+start_generated
+wait_healthy addon >/dev/null || true
+[[ "$(generated master_key)" == "$gen_key" && "$(generated ui_password)" == "$gen_pw" ]] \
+  && pass "generated secrets stable across restarts" || fail "generated secrets changed after restart"
+
+docker run -d --name fake-supervisor --network "$NET" \
+  -v "$ROOT/tests/fake_supervisor.py:/srv/fake_supervisor.py:ro" python:3.13-alpine python /srv/fake_supervisor.py >/dev/null
+start_generated -e SUPERVISOR_TOKEN=test-supervisor-token -e ADDON_SUPERVISOR_URL=http://fake-supervisor:8000
+wait_healthy addon >/dev/null || true
+saved=$(docker exec fake-supervisor wget -qO- http://127.0.0.1:8000/)
+saved_key=$(json_get 'd["options"]["master_key"]' <<<"$saved"); saved_pw=$(json_get 'd["options"]["ui_password"]' <<<"$saved")
+saved_models=$(json_get 'len(d["options"]["models"])' <<<"$saved")
+[[ $saved_key == "$gen_key" && $saved_pw == "$gen_pw" && $saved_models == 5 ]] \
+  && pass "secrets written back to the add-on options, other options kept" || fail "supervisor received: $saved"
+docker exec addon sh -c 'test ! -e /data/generated-secrets.json' && pass "fallback secrets file removed once saved in options" \
+  || fail "fallback file still present after Supervisor save"
+
 derive_options valid bad_fallback 'o["fallbacks"] = [{"model": "flaky", "fallback_to": "nope"}]'
 run_expect_config_error bad_fallback "unknown model(s): nope"
 derive_options valid missing_env 'o["env_vars"] = []'
