@@ -215,6 +215,9 @@ def supervise(litellm, postgres):
 def main():
     with open(OPTIONS_PATH) as fh:
         opts = ensure_secrets(json.load(fh))
+    # The token is only needed for the one-time write-back; LiteLLM and PostgreSQL must not inherit it.
+    for name in ("SUPERVISOR_TOKEN", "HASSIO_TOKEN"):
+        os.environ.pop(name, None)
 
     env = {e["name"]: e["value"] for e in opts.get("env_vars") or []}
     os.environ.update(env)

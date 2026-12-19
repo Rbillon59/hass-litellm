@@ -211,6 +211,10 @@ saved_models=$(json_get 'len(d["options"]["models"])' <<<"$saved")
   && pass "secrets written back to the add-on options, other options kept" || fail "supervisor received: $saved"
 docker exec addon sh -c 'test ! -e /data/generated-secrets.json' && pass "fallback secrets file removed once saved in options" \
   || fail "fallback file still present after Supervisor save"
+nonroot_pids=$(docker exec addon ps -o pid,user | awk '$2 == "nonroot" {print $1}' | tr '\n' ' ')
+leaks=$(docker exec -u 65532 addon sh -c "for p in $nonroot_pids; do grep -l SUPERVISOR_TOKEN /proc/\$p/environ 2>/dev/null; done; true")
+[[ -n $nonroot_pids && -z $leaks ]] && pass "Supervisor token not inherited by LiteLLM or PostgreSQL" \
+  || fail "token visible in: ${leaks:-none} (nonroot pids: ${nonroot_pids:-none})"
 
 derive_options valid bad_fallback 'o["fallbacks"] = [{"model": "flaky", "fallback_to": "nope"}]'
 run_expect_config_error bad_fallback "unknown model(s): nope"
