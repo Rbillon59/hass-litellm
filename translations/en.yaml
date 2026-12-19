@@ -1,16 +1,28 @@
 configuration:
   master_key:
     name: Master key
-    description: Bearer token clients must send, e.g. "sk-" followed by a long random string.
+    description: Admin bearer token. Empty = generated at first start and saved here.
+  ui_username:
+    name: UI username
+    description: Login for the admin UI at /ui.
+  ui_password:
+    name: UI password
+    description: Password for the admin UI. Empty = generated at first start and saved here.
+  database_url:
+    name: External database URL
+    description: Optional postgresql://user:password@host:5432/db. Empty = bundled PostgreSQL.
   env_vars:
     name: Provider API keys
     description: Environment variables, e.g. OPENAI_API_KEY, ANTHROPIC_API_KEY, MISTRAL_API_KEY, OPENROUTER_API_KEY.
   models:
     name: Models
-    description: name = name clients request; model = LiteLLM provider/model id. Repeat a name to load-balance across deployments.
+    description: name = name clients request; model = LiteLLM provider/model id; rpm/tpm = optional per-minute limits. Repeat a name to load-balance. Models can also be added in the UI.
   fallbacks:
     name: Fallbacks
     description: When "model" fails, try the comma-separated models in "fallback_to", in order.
+  provider_budgets:
+    name: Provider budgets
+    description: Spend cap in USD per provider (openai, anthropic, mistral...) over a period (1h, 1d, 1w, 1mo).
   routing_strategy:
     name: Routing strategy
     description: How to pick between deployments sharing the same name.
@@ -20,4 +32,4 @@ configuration:
   log_level:
     name: Log level
 network:
-  4000/tcp: OpenAI-compatible API
+  4000/tcp: OpenAI-compatible API and admin UI (/ui)

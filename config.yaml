@@ -1,7 +1,7 @@
 name: LiteLLM
-version: "1.114.2"
+version: "1.114.2.1"
 slug: litellm
-description: Self-hosted LLM gateway routing OpenAI-compatible requests to multiple providers
+description: Self-hosted LLM gateway routing OpenAI-compatible requests to multiple providers, with admin UI and budgets
 url: https://github.com/Rbillon59/hass-litellm
 arch:
   - amd64
@@ -11,20 +11,29 @@ boot: auto
 ports:
   4000/tcp: 4000
 ports_description:
-  4000/tcp: OpenAI-compatible API
+  4000/tcp: OpenAI-compatible API and admin UI (/ui)
+webui: http://[HOST]:[PORT:4000]/ui
 map:
   - addon_config:rw
 watchdog: http://[HOST]:[PORT:4000]/health/liveliness
+hassio_api: true
+backup: cold
+timeout: 45
 options:
   master_key: ""
+  ui_username: admin
   env_vars: []
   models: []
   fallbacks: []
+  provider_budgets: []
   routing_strategy: simple-shuffle
   num_retries: 2
   log_level: info
 schema:
-  master_key: password
+  master_key: password?
+  ui_username: str
+  ui_password: password?
+  database_url: str?
   env_vars:
     - name: match(^[A-Za-z_][A-Za-z0-9_]*$)
       value: password
@@ -33,9 +42,15 @@ schema:
       model: str
       api_key_env: str?
       api_base: url?
+      rpm: int(1,)?
+      tpm: int(1,)?
   fallbacks:
     - model: str
       fallback_to: str
+  provider_budgets:
+    - provider: str
+      budget_usd: float(0,)
+      period: match(^[0-9]+(s|m|h|d|w|mo)$)
   routing_strategy: list(simple-shuffle|least-busy|latency-based-routing|usage-based-routing-v2|cost-based-routing)
   num_retries: int(0,10)
   log_level: list(debug|info|warning|error)

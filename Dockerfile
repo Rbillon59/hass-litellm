@@ -1,7 +1,9 @@
 FROM ghcr.io/berriai/litellm:v1.114.2
 
-# Supervisor writes /data/options.json as root; the image's default uid 65532 may not read it.
+# Supervisor writes /data/options.json as root; run.py drops Postgres and LiteLLM to uid 65532 itself.
 USER root
+
+RUN apk add --no-cache postgresql-18 postgresql-18-client
 
 COPY run.py /opt/addon/run.py
 
