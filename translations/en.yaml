@@ -1,0 +1,23 @@
+configuration:
+  master_key:
+    name: Master key
+    description: Bearer token clients must send, e.g. "sk-" followed by a long random string.
+  env_vars:
+    name: Provider API keys
+    description: Environment variables, e.g. OPENAI_API_KEY, ANTHROPIC_API_KEY, MISTRAL_API_KEY, OPENROUTER_API_KEY.
+  models:
+    name: Models
+    description: name = name clients request; model = LiteLLM provider/model id. Repeat a name to load-balance across deployments.
+  fallbacks:
+    name: Fallbacks
+    description: When "model" fails, try the comma-separated models in "fallback_to", in order.
+  routing_strategy:
+    name: Routing strategy
+    description: How to pick between deployments sharing the same name.
+  num_retries:
+    name: Retries
+    description: Retries on the same model group before falling back.
+  log_level:
+    name: Log level
+network:
+  4000/tcp: OpenAI-compatible API

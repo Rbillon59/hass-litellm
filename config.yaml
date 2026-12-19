@@ -1,0 +1,41 @@
+name: LiteLLM
+version: "1.114.2"
+slug: litellm
+description: Self-hosted LLM gateway routing OpenAI-compatible requests to multiple providers
+url: https://github.com/Rbillon59/hass-litellm
+arch:
+  - amd64
+  - aarch64
+startup: services
+boot: auto
+ports:
+  4000/tcp: 4000
+ports_description:
+  4000/tcp: OpenAI-compatible API
+map:
+  - addon_config:rw
+watchdog: http://[HOST]:[PORT:4000]/health/liveliness
+options:
+  master_key: ""
+  env_vars: []
+  models: []
+  fallbacks: []
+  routing_strategy: simple-shuffle
+  num_retries: 2
+  log_level: info
+schema:
+  master_key: password
+  env_vars:
+    - name: match(^[A-Za-z_][A-Za-z0-9_]*$)
+      value: password
+  models:
+    - name: str
+      model: str
+      api_key_env: str?
+      api_base: url?
+  fallbacks:
+    - model: str
+      fallback_to: str
+  routing_strategy: list(simple-shuffle|least-busy|latency-based-routing|usage-based-routing-v2|cost-based-routing)
+  num_retries: int(0,10)
+  log_level: list(debug|info|warning|error)
